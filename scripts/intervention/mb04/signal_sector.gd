@@ -1,8 +1,9 @@
 extends Node3D
-## Standalone Phase 1 graybox. The program catalog does not reference this scene.
+## Standalone graybox. The program catalog does not reference this scene.
 
 const Network := preload("res://scripts/intervention/mb04/signal_network.gd")
 const Player := preload("res://scripts/player/first_person.gd")
+const Trace := preload("res://scripts/intervention/cascade_telemetry.gd")
 const CONTENT_ID := "MODULE_BAY_04_COMPETING_SIGNALS"
 const SOURCE := Vector3(-2.72, .61, .85)
 const A := Vector3(-2.72, .61, -1.65)
@@ -11,12 +12,22 @@ const B_OUT := Vector3(-.48, .61, -1.65)
 const TURN := Vector3(2.85, .61, -1.65)
 const C := Vector3(2.85, .61, -3.18)
 const AUX := Vector3(-.48, .61, -.43)
+const STOP := Vector3(1.92, .61, -1.65)
+const RAIL_SOURCE := Vector3(-2.72, .77, 1.10)
+const RAIL_CORNER := Vector3(1.48, .77, 1.10)
+const CROSSING := Vector3(1.48, .77, -1.65)
+const RAIL_END := Vector3(1.48, .77, -2.83)
+const RAIL_C := Vector3(2.42, .77, -2.83)
+const C_CROSS := Vector3(3.35, .61, -3.10)
 
 class Fixture extends "res://scripts/interaction/interactable.gd":
 	var prompt_text: String
 
 	func prompt() -> String:
-		return prompt_text
+		return bay.fixture_prompt(interaction_id, prompt_text)
+
+	func scan_status() -> String:
+		return bay.scan_status_for(interaction_id)
 
 	func interact(_player: Node) -> void:
 		bay.operate(interaction_id)
@@ -26,12 +37,13 @@ class LocalTrace extends "res://scripts/intervention/cascade_telemetry.gd":
 		# Reuse the event envelope without opening a transport or progression session.
 		set_process(false)
 
+@export_enum("A", "B", "C") var start_family := "A"
 var network := Network.new()
 var player: CharacterBody3D
 var retained: Dictionary = {}
 var retained_attempt_uuid := ""
 var in_flight_attempt_uuid := ""
-var telemetry := LocalTrace.new()
+var telemetry: Trace = LocalTrace.new()
 var events: Array[Dictionary]:
 	get:
 		return telemetry.archive
@@ -44,6 +56,10 @@ var contact_motion: Dictionary = {}
 var control_motion: Dictionary = {}
 var fixtures: Dictionary = {}
 var pulse: MeshInstance3D
+var rail_pulse: MeshInstance3D
+var cross_pulse: MeshInstance3D
+var downstream_contact: MeshInstance3D
+var separator: MeshInstance3D
 var router_lever: MeshInstance3D
 var selector: MeshInstance3D
 var sample_tap: MeshInstance3D
@@ -56,6 +72,14 @@ var mechanism := material(Color(.84, .62, .27))
 var charge := material(Color(.63, .90, 1.0), 1.1)
 
 func _ready() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--mb04-family="):
+			var selected := argument.get_slice("=", 1)
+			if selected in Network.FAMILIES:
+				start_family = selected
+			else:
+				push_error("Invalid MB04 family ID: " + selected)
+	network = Network.new(start_family)
 	telemetry.content_id = CONTENT_ID
 	add_child(telemetry)
 	bind_inputs()
@@ -65,14 +89,22 @@ func _ready() -> void:
 	build_node("B", "B   /   JUNCTION", (B_IN + B_OUT) * .5, ["B_IN", "B_OUT"])
 	build_node("C", "C   /   RECEIVER", C, ["C"])
 	build_tap()
-	for segment in [[SOURCE, A], [A, B_IN], [B_IN, B_OUT], [B_OUT, TURN], [TURN, C], [B_OUT, AUX]]:
+	for segment in [[SOURCE, A], [A, B_IN], [B_IN, B_OUT], [TURN, C]]:
 		build_conduit(segment[0], segment[1])
-	auxiliary_contact = box(self, AUX + Vector3.UP * .14, Vector3(.14, .12, .15), mechanism)
-	contacts["AUX"] = auxiliary_contact
-	label(AUX + Vector3.UP * .39).text = "AUX BRANCH"
+	if start_family == "A":
+		build_conduit(B_OUT, TURN)
+	else:
+		build_downstream()
+	if start_family == "C":
+		build_secondary()
+	else:
+		build_conduit(B_OUT, AUX)
+		auxiliary_contact = box(self, AUX + Vector3.UP * .14, Vector3(.14, .12, .15), mechanism)
+		contacts["AUX"] = auxiliary_contact
+		mark(AUX + Vector3.UP * .39, "AUX BRANCH", "mb04.aux")
 	pulse = box(self, SOURCE, Vector3(.19, .095, .19), charge)
 	pulse.hide()
-	player = Player.new()
+	player = make_player()
 	player.bay = self
 	player.position = Vector3(-2.65, .04, 3.12)
 	add_child(player)
@@ -80,8 +112,27 @@ func _ready() -> void:
 		contact_rest[witness] = contacts[witness].position.y
 	build_hud()
 	update_displays()
-	record("game_started", {"content_version": "competing_signals_phase1", "setup": network.setup(),
-		"retained_sample": {"node": "B", "pulse_id": 0, "detected": false, "sample_state": "STALE"}})
+	var start := {"content_version": content_version(), "setup": network.setup()}
+	if start_family == "A":
+		start["retained_sample"] = {"node": "B", "pulse_id": 0, "detected": false, "sample_state": "STALE"}
+	record("game_started", start)
+
+func content_version() -> String:
+	return "competing_signals_phase2"
+
+func make_player() -> CharacterBody3D:
+	return Player.new()
+
+func mark(at: Vector3, fallback: String, _key: String) -> Label3D:
+	var engraving := label(at)
+	engraving.text = fallback
+	return engraving
+
+func scan_status_for(_id: String) -> String:
+	return ""
+
+func fixture_prompt(_id: String, fallback: String) -> String:
+	return fallback
 
 func _process(_delta: float) -> void:
 	var target = player.target()
@@ -94,17 +145,34 @@ func operate(id: String) -> void:
 				run_pulse()
 		"ROUTE_SELECTOR":
 			var before := network.setup()
-			network.set_mode("ISOLATED" if network.mode == "NORMAL" else "NORMAL")
-			move_control(selector, "rotation:z", -.42 if network.mode == "ISOLATED" else .42)
-			auxiliary_contact.rotation.y = PI / 2 if network.mode == "ISOLATED" else 0.0
+			var next_mode := "ISOLATED" if network.mode == "NORMAL" else "NORMAL"
+			if start_family == "C" and network.mode == "ISOLATED":
+				next_mode = "RAIL_ONLY"
+			network.set_mode(next_mode)
+			var angle := -.42 if next_mode != "NORMAL" else .42
+			if next_mode == "ISOLATED" and start_family == "C":
+				angle = 0.0
+			move_control(selector, "rotation:z", angle)
+			if auxiliary_contact != null:
+				auxiliary_contact.rotation.y = PI / 2 if network.mode == "ISOLATED" else 0.0
 			configuration_changed("route_changed", id, before)
 		"MEASUREMENT_TAP":
 			var before := network.setup()
 			network.set_tap("LIVE" if network.tap == "HOLD" else "HOLD")
 			move_control(sample_tap, "position:x", .21 if network.tap == "LIVE" else -.21)
 			configuration_changed("measurement_connection_changed", id, before)
+		"DOWNSTREAM_CONNECTION":
+			var before := network.setup()
+			network.toggle_downstream()
+			move_control(downstream_contact, "rotation:y", 0.0 if network.downstream_connection_state == "SEATED" else PI / 2)
+			configuration_changed("downstream_connection_changed", id, before)
+		"CHANNEL_SEPARATOR":
+			var before := network.setup()
+			network.toggle_separation()
+			move_control(separator, "rotation:z", PI / 2 if network.cross_feed_state == "SEPARATED" else 0.0)
+			configuration_changed("channel_separation_changed", id, before)
 		_:
-			if views.has(id):
+			if id in Network.NODE_WITNESSES:
 				record("node_inspected", {"node": id, "receipt": node_receipt(id),
 					"last_test_uuid": retained_attempt_uuid}, id)
 
@@ -125,27 +193,21 @@ func run_pulse() -> void:
 	running = true
 	var snapshot := network.launch()
 	var result := network.resolve(snapshot)
-	var previous := retained.get("launch", {}) as Dictionary
-	var repeated: bool = not previous.is_empty() and previous.mode == snapshot.mode and previous.tap == snapshot.tap
+	var previous: Dictionary = retained.get("launch", {}).duplicate(true)
+	previous.erase("pulse_id")
+	previous.erase("revision")
+	var comparable := snapshot.duplicate(true)
+	comparable.erase("pulse_id")
+	comparable.erase("revision")
+	var repeated := previous == comparable
 	var attempt := telemetry.uuid()
 	var test_context := {"attempt_uuid": attempt, "previous_test_uuid": retained_attempt_uuid,
 		"pulse_id": snapshot.pulse_id, "launch": snapshot}
 	in_flight_attempt_uuid = attempt
 	record("signal_test_started", test_context.merged({"same_setup_as_previous": repeated}), "TEST_LEVER")
 	update_displays()
-	var throw := create_tween()
-	throw.tween_property(router_lever, "rotation:z", -.63, .13)
-	throw.tween_property(router_lever, "rotation:z", 0.0, .19)
-	pulse.position = SOURCE
-	pulse.show()
-	var travel := create_tween()
-	for arrival in result.arrivals:
-		if arrival.witness == "C":
-			travel.tween_property(pulse, "position", TURN, .22)
-		travel.tween_property(pulse, "position", witness_position(arrival.witness), .25)
-		travel.tween_callback(on_arrival.bind(arrival, test_context))
-	await travel.finished
-	pulse.hide()
+	test_launch_reaction()
+	await animate_pulse(result, test_context)
 	running = false
 	in_flight_attempt_uuid = ""
 	retained = result
@@ -155,14 +217,72 @@ func run_pulse() -> void:
 		"physical_witnesses": {"A": network.has_arrival(result, "A"), "B_IN": network.has_arrival(result, "B_IN"),
 			"B_OUT": network.has_arrival(result, "B_OUT"), "C": network.has_arrival(result, "C")}}), "TEST_LEVER")
 	if not result.conflict_nodes.is_empty():
-		record("signal_conflict_exposed", {"attempt_uuid": attempt, "pulse_id": snapshot.pulse_id,
-			"nodes": result.conflict_nodes}, "TEST_LEVER")
+		record("signal_conflict_exposed", test_context.merged({"nodes": result.conflict_nodes}), "TEST_LEVER")
 	var was_confirmed := service_confirmed
 	service_confirmed = network.confirms_current_service(result)
 	if service_confirmed and not was_confirmed:
 		record("system_stabilized", test_context, "TEST_LEVER")
-		record("standalone_success", test_context, "TEST_LEVER")
+		on_service_stabilized(test_context)
 	update_displays()
+
+func test_launch_reaction() -> void:
+	var throw := create_tween()
+	throw.tween_property(router_lever, "rotation:z", -.63, .13)
+	throw.tween_property(router_lever, "rotation:z", 0.0, .19)
+
+func on_service_stabilized(context: Dictionary) -> void:
+	record("standalone_success", context, "TEST_LEVER")
+
+func animate_pulse(result: Dictionary, context: Dictionary) -> void:
+	var backbone: Tween
+	var rail: Tween
+	var cross: Tween
+	if result.launch.mode != "RAIL_ONLY":
+		pulse.position = SOURCE
+		pulse.show()
+		backbone = create_tween()
+		for entry in result.arrivals:
+			if entry.channel != Network.CHANNEL:
+				continue
+			if entry.witness == "C":
+				backbone.tween_property(pulse, "position", TURN, .22)
+			backbone.tween_property(pulse, "position", witness_position(entry.witness), .25)
+			backbone.tween_callback(on_arrival.bind(entry, context))
+		if result.get("physical_interruption_location", "") == Network.INTERRUPTION:
+			backbone.tween_property(pulse, "position", STOP - Vector3.RIGHT * .12, .23)
+			backbone.tween_interval(.22)
+		backbone.tween_callback(pulse.hide)
+	if network.has_arrival(result, "RAIL_SOURCE", Network.SECONDARY):
+		rail_pulse.position = RAIL_SOURCE
+		rail_pulse.show()
+		rail = create_tween()
+		rail.tween_property(rail_pulse, "position", RAIL_SOURCE, .16)
+		rail.tween_callback(on_arrival.bind(find_arrival(result, "RAIL_SOURCE"), context))
+		rail.tween_property(rail_pulse, "position", RAIL_CORNER, .42)
+		rail.tween_property(rail_pulse, "position", CROSSING, .32)
+		rail.tween_property(rail_pulse, "position", RAIL_END, .22)
+		rail.tween_property(rail_pulse, "position", RAIL_C, .19)
+		rail.tween_callback(on_arrival.bind(find_arrival(result, "RAIL_C"), context))
+		rail.tween_callback(rail_pulse.hide)
+	if network.witnessed(result, "C_CROSS"):
+		cross_pulse.position = CROSSING
+		cross = create_tween()
+		cross.tween_interval(.90)
+		cross.tween_callback(cross_pulse.show)
+		cross.tween_property(cross_pulse, "position", TURN, .22)
+		cross.tween_property(cross_pulse, "position", Vector3(TURN.x, TURN.y, C_CROSS.z), .25)
+		cross.tween_property(cross_pulse, "position", C_CROSS, .15)
+		cross.tween_callback(on_arrival.bind(find_arrival(result, "C_CROSS"), context))
+		cross.tween_callback(cross_pulse.hide)
+	for motion in [backbone, rail, cross]:
+		if motion != null and motion.is_running():
+			await motion.finished
+
+func find_arrival(result: Dictionary, witness: String) -> Dictionary:
+	for entry in result.arrivals:
+		if entry.witness == witness:
+			return entry
+	return {}
 
 func witness_position(id: String) -> Vector3:
 	match id:
@@ -174,7 +294,7 @@ func witness_position(id: String) -> Vector3:
 	return SOURCE
 
 func on_arrival(arrival: Dictionary, test_context: Dictionary) -> void:
-	var was_latched := not retained.is_empty() and network.has_arrival(retained, arrival.witness)
+	var was_latched := not retained.is_empty() and network.witnessed(retained, arrival.witness)
 	var contact: MeshInstance3D = contacts[arrival.witness]
 	contact.material_override = charge
 	var bounce := create_tween()
@@ -190,7 +310,7 @@ func update_contact_receipts() -> void:
 		if contact_motion.has(witness):
 			contact_motion[witness].kill()
 		var contact: MeshInstance3D = contacts[witness]
-		var latched := network.has_arrival(retained, witness)
+		var latched := network.witnessed(retained, witness)
 		contact.position.y = contact_rest[witness] + (.055 if latched else 0.0)
 		contact.material_override = charge if latched else mechanism
 	contact_motion.clear()
@@ -200,10 +320,19 @@ func node_receipt(node: String) -> Dictionary:
 		return {}
 	var physical: Array = []
 	for arrival in retained.arrivals:
-		if arrival.witness == node or (node == "B" and arrival.witness.begins_with("B_")):
+		if arrival.witness == node or (node == "B" and arrival.witness.begins_with("B_")) or (
+			node == "A" and arrival.witness == "RAIL_SOURCE") or (node == "C" and arrival.witness in ["RAIL_C", "C_CROSS"]):
 			physical.append(arrival)
-	return {"pulse_id": retained.launch.pulse_id, "arrivals": physical,
+	var receipt := {"pulse_id": retained.launch.pulse_id, "arrivals": physical,
 		"sample": retained.reports[node], "launch_mode": retained.launch.mode, "previous_setup": network.is_previous(retained)}
+	if node == "C" and retained.has("downstream_receipt"):
+		receipt["downstream_receipt"] = retained.downstream_receipt
+	if retained.has("branch_receipts") and node in ["A", "C"]:
+		receipt["selected_route"] = retained.launch.selected_route
+		receipt["rail_sample"] = retained.rail_reports.source if node == "A" else retained.rail_reports.receiver
+		if node == "C":
+			receipt["branch_receipts"] = retained.branch_receipts
+	return receipt
 
 func update_displays() -> void:
 	var result_status := "NO TEST"
@@ -212,13 +341,19 @@ func update_displays() -> void:
 		result_status += " #%02d\nTESTED  %s / %s" % [retained.launch.pulse_id, retained.launch.mode, retained.launch.tap]
 	if running:
 		result_status += "\nPULSE IN TRANSIT"
-	views["router"].text = "TRANSFER TEST\nBACKBONE  |  %s\n%s" % [
-		network.mode, "SERVICE CONFIRMED  #%02d" % retained.launch.pulse_id if service_confirmed else result_status]
+	var route: String = network.setup().selected_route if start_family == "C" else "BACKBONE  |  " + network.mode
+	views["router"].text = "TRANSFER TEST\n%s\n%s" % [
+		route, "SERVICE CONFIRMED  #%02d" % retained.launch.pulse_id if service_confirmed else result_status]
+	if views.has("connection"):
+		views["connection"].text = "B OUT > C\n" + network.downstream_connection_state
+	if views.has("separator"):
+		views["separator"].text = "CHANNEL SEPARATOR\n" + network.cross_feed_state
+		update_rail_displays()
 	views["tap"].text = "MEASUREMENT TAP\n%s" % ("LIVE PICKUP" if network.tap == "LIVE" else "HOLD PORT")
 	for node in ["A", "B", "C"]:
 		var receipt := node_receipt(node)
 		if receipt.is_empty():
-			views[node].text = "NO TEST RECEIPT\n" + ("SAMPLE #00   NO SIGNAL" if node == "B" else "NO SAMPLE")
+			views[node].text = "NO TEST RECEIPT\n" + ("SAMPLE #00   NO SIGNAL" if node == "B" and start_family == "A" else "NO SAMPLE")
 			continue
 		var header := "%s #%02d" % ["PREVIOUS" if receipt.previous_setup else "TEST", receipt.pulse_id]
 		var lines: Array[String] = [header]
@@ -229,7 +364,11 @@ func update_displays() -> void:
 			"B":
 				lines.append("IN   " + arrival_summary(receipt, "B_IN"))
 				lines.append("OUT   " + arrival_summary(receipt, "B_OUT"))
-			"C": lines.append("RECEIVER   " + arrival_summary(receipt, "C"))
+			"C":
+				var received := arrival_summary(receipt, "C")
+				if receipt.get("downstream_receipt", {}).get("state") == "NOT_TESTED":
+					received = "NOT TESTED"
+				lines.append("RECEIVER   " + received)
 		lines.append("SAMPLE #%02d   %s" % [receipt.sample.pulse_id, "SIGNAL" if receipt.sample.detected else "NO SIGNAL"])
 		views[node].text = "\n".join(lines)
 
@@ -259,13 +398,12 @@ func build_router() -> void:
 	selector = box(self, position + Vector3(.35, 1.04, .32), Vector3(.28, .075, .13), trim)
 	selector.rotation.z = .42
 	fixture("TEST_LEVER", "F  Test pulse", position + Vector3(-.35, 1.09, .32), Vector3(.42, .44, .28))
-	fixture("ROUTE_SELECTOR", "F  Change service mode", position + Vector3(.35, 1.09, .32), Vector3(.42, .44, .28))
+	fixture("ROUTE_SELECTOR", "F  Select both / backbone / twin rail" if start_family == "C" else "F  Change service mode", position + Vector3(.35, 1.09, .32), Vector3(.42, .44, .28))
 
 func build_node(id: String, title: String, at: Vector3, witnesses: Array) -> void:
 	var position := Vector3(at.x, 0, at.z - .36)
 	pedestal(position, Vector3(1.17, 1.55, .38))
-	var heading := label(position + Vector3(0, 1.73, .21))
-	heading.text = title
+	mark(position + Vector3(0, 1.73, .21), title, "mb04.node." + id)
 	views[id] = label(position + Vector3(0, 1.28, .225))
 	box(self, position + Vector3(0, 1.27, .193), Vector3(1.11, .58, .035), dark)
 	for index in range(witnesses.size()):
@@ -273,8 +411,8 @@ func build_node(id: String, title: String, at: Vector3, witnesses: Array) -> voi
 		var dimensions := Vector3(.29, .085, .15) if id == "C" else Vector3(.14, .14, .15)
 		contacts[witnesses[index]] = box(self, position + Vector3(offset, .84, .25), dimensions, mechanism)
 		if id == "B":
-			var contact_label := label(position + Vector3(offset, .70, .34))
-			contact_label.text = "IN" if index == 0 else "OUT"
+			mark(position + Vector3(offset, .70, .34), "IN" if index == 0 else "OUT",
+				"mb04.in" if index == 0 else "mb04.out")
 	fixture(id, "F  Inspect " + id, position + Vector3(0, 1.29, .225), Vector3(1.08, .59, .15))
 
 func build_tap() -> void:
@@ -291,6 +429,64 @@ func build_tap() -> void:
 	sample_tap.reparent(rail, false)
 	sample_tap.position.x = -.21
 	fixture("MEASUREMENT_TAP", "F  Move sampling connection", at + Vector3(0, .98, .25), Vector3(.78, .33, .22))
+
+func build_downstream() -> void:
+	build_conduit(B_OUT, STOP - Vector3.RIGHT * .17)
+	build_conduit(STOP + Vector3.RIGHT * .17, TURN)
+	for side in [-1, 1]:
+		box(self, STOP + Vector3.RIGHT * side * .18, Vector3(.13, .14, .19), dark)
+	downstream_contact = box(self, STOP, Vector3(.37, .09, .12), mechanism)
+	downstream_contact.rotation.y = PI / 2 if network.downstream_connection_state == "OPEN" else 0.0
+	views["connection"] = label(STOP + Vector3(0, .42, .16))
+	fixture("DOWNSTREAM_CONNECTION", "F  Turn downstream contact", STOP + Vector3(0, .12, .07), Vector3(.32, .29, .30))
+
+func build_secondary() -> void:
+	for segment in [[RAIL_SOURCE, RAIL_CORNER], [RAIL_CORNER, RAIL_END], [RAIL_END, RAIL_C]]:
+		var offset := Vector3.FORWARD if segment[0].z == segment[1].z else Vector3.RIGHT
+		for side in [-1, 1]:
+			build_conduit(segment[0] + offset * side * .09, segment[1] + offset * side * .09)
+	for point in [RAIL_SOURCE, RAIL_CORNER, CROSSING, RAIL_END]:
+		box(self, point - Vector3.UP * .10, Vector3(.28, .05, .28), dark)
+		label(point + Vector3.UP * .18).text = "||"
+	mark(RAIL_SOURCE + Vector3(0, .43, .12), "|| TWIN RAIL", "mb04.rail.mark")
+	mark(A + Vector3(0, -.18, .32), "| BACKBONE", "mb04.backbone.mark")
+	contacts["RAIL_SOURCE"] = box(self, RAIL_SOURCE, Vector3(.28, .06, .105), mechanism)
+	contacts["RAIL_C"] = box(self, RAIL_C, Vector3(.28, .06, .105), mechanism)
+	contacts["C_CROSS"] = box(self, C_CROSS, Vector3(.13, .13, .13), mechanism)
+	build_conduit(Vector3(TURN.x, TURN.y, C_CROSS.z), C_CROSS)
+	label(RAIL_C + Vector3.UP * .19).text = "||"
+	label(C_CROSS + Vector3.UP * .20).text = "X"
+	var midpoint := (CROSSING + Vector3(CROSSING.x, STOP.y, CROSSING.z)) * .5
+	separator = box(self, midpoint, Vector3(.13, .25, .095), mechanism)
+	views["separator"] = label(CROSSING + Vector3(-.16, .52, .16))
+	fixture("CHANNEL_SEPARATOR", "F  Lift or lower cross-link", CROSSING + Vector3(0, .03, .07), Vector3(.34, .35, .30))
+	views["rail_a"] = label(RAIL_SOURCE + Vector3(0, -.23, .12))
+	views["rail_c"] = label(Vector3(3.91, 1.18, -3.315))
+	pedestal(Vector3(3.91, 0, -3.49), Vector3(.24, 1.16, .24))
+	box(self, Vector3(3.91, 1.18, -3.34), Vector3(.95, .59, .034), dark)
+	for readout in [views["rail_a"], views["rail_c"]]:
+		readout.pixel_size = .00165
+	rail_pulse = box(self, RAIL_SOURCE, Vector3(.25, .06, .095), charge)
+	cross_pulse = box(self, CROSSING, Vector3(.105, .12, .105), charge)
+	rail_pulse.hide()
+	cross_pulse.hide()
+
+func update_rail_displays() -> void:
+	if retained.is_empty():
+		views["rail_a"].text = "NO TEST RECEIPT"
+		views["rail_c"].text = "|| TWIN RAIL / X CROSS PORT\nNO TEST RECEIPT"
+		return
+	var prefix := "PREVIOUS" if network.is_previous(retained) else "TEST"
+	var route: String = retained.launch.selected_route
+	var header := "%s #%02d  %s" % [prefix, retained.launch.pulse_id, route]
+	var source: Dictionary = retained.rail_reports.source
+	var receiver: Dictionary = retained.rail_reports.receiver
+	var crossed: bool = retained.branch_receipts.unexpected_branch.arrived
+	views["rail_a"].text = "%s\n|| SOURCE  %s" % [header, "ARRIVED" if source.detected else "NO ARRIVAL"]
+	views["rail_c"].text = "%s\n|| RECEIVER  %s\nX  %s\n|| SAMPLE #%02d  %s" % [
+		header, "ARRIVED" if receiver.detected else "NO ARRIVAL",
+		"UNEXPECTED || ARRIVAL" if crossed else "NO ARRIVAL",
+		receiver.pulse_id, "SIGNAL" if receiver.detected else "NO SIGNAL"]
 
 func build_conduit(from: Vector3, to: Vector3) -> void:
 	var distance := from.distance_to(to)

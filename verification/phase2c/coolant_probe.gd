@@ -103,7 +103,7 @@ func run(world: Node) -> void:
 	check(bay.temperature <= 45 and "MB03" in bay.program.completed, "thermal_recovery_and_saved_completion")
 	var reloaded = load("res://scripts/program/module_bay_program.gd").new()
 	reloaded.configure()
-	check("MB03" in reloaded.completed and not reloaded.available("MB04"), "completion_reload_no_mb04")
+	check("MB03" in reloaded.completed and reloaded.available("MB04") and not reloaded.available("MB05"), "completion_reload_unlocks_mb04_only")
 	reloaded.free()
 	check(bay.flow_player.playing and bay.audio.nonzero_frames > 1000 and bay.audio.mixed_peak < .5, "flow_audio_nonzero_with_headroom")
 	await face_control(bay.regulator)

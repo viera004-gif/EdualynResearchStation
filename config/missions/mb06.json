@@ -1,0 +1,48 @@
+{
+  "slot": "MB06",
+  "mission_id": "MODULE_BAY_06_AUXILIARY_TRANSFER",
+  "version": "auxiliary_transfer_phase3",
+  "text_namespace": "auxiliary_transfer",
+  "app_version": "research_station_v0_6",
+  "scene": "res://scenes/main/auxiliary_transfer.tscn",
+  "title_key": "mb06.title",
+  "objective_key": "mb06.objective",
+  "completion_key": "mb06.complete",
+  "dependency_graph": [
+    [
+      "TRANSFER_REFERENCE",
+      "COUPLER"
+    ],
+    [
+      "AUXILIARY_SUPPORT",
+      "FULL_SERVICE"
+    ],
+    [
+      "GUARD",
+      "CRITICAL_LOAD_1"
+    ],
+    [
+      "GUARD",
+      "CRITICAL_LOAD_2"
+    ]
+  ],
+  "available_tools": [
+    "DIAGNOSTIC_SCANNER",
+    "DIAGNOSTIC_AI"
+  ],
+  "failure_states": [
+    "COMPATIBILITY_MISMATCH",
+    "SUPPORT_INSUFFICIENT",
+    "REFERENCE_LOST"
+  ],
+  "valid_solution_states": [
+    "FULL_SERVICE_CONFIRMED"
+  ],
+  "tutorial_level": "instrument_only",
+  "scaffolding_level": "minimal",
+  "configuration_order": [
+    "A",
+    "B",
+    "C"
+  ]
+}

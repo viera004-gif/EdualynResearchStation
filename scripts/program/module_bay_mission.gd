@@ -46,7 +46,7 @@ func _ready() -> void:
 	if not program.locale.is_empty():
 		localization.set_locale(program.locale)
 	program.locale = localization.locale
-	localization.locale_changed.connect(func(code: String): program.locale = code)
+	localization.locale_changed.connect(program.remember_locale)
 	config = definition.help_policy()
 	history = load("res://scripts/intervention/action_history.gd").new()
 	history.configure(config.adaptive_help)
@@ -90,7 +90,7 @@ func _ready() -> void:
 	language_selector = load("res://scripts/localization/language_selector.gd").new()
 	language_selector.localization = localization
 	add_child(language_selector)
-	if not "--skip-language-selector" in OS.get_cmdline_user_args():
+	if program.entry_source != "MB04" and not "--skip-language-selector" in OS.get_cmdline_user_args():
 		language_selector.open()
 	telemetry.record("game_started", {"module_bay": "01"})
 	if "--verify" in OS.get_cmdline_user_args():

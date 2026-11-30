@@ -1,4 +1,4 @@
-# Module Bay Intervention Program — Phase 2C
+# Module Bay Intervention Program
 
 Module Bay is a real-time 3D repair intervention: repeated practice with varied physical problems, recovery after failure, information seeking, strategy modification and optional adaptive help. It is not a test battery, T1/T2/T3 assessment, quiz, or psychological scoring system. Completion alone enables the next implemented mission.
 
@@ -9,15 +9,15 @@ Module Bay is a real-time 3D repair intervention: repeated practice with varied 
 | MB01 | Power Coupling Cascade | Introductory intervention and first gameplay-language learning experience | Opening experience upgrade on the accepted v0.2 repair |
 | MB02 | Relay Polarity Failure | Configuration diagnosis: two rotary relay cartridges, polarity contacts and routing integrity | New Phase 2B mission |
 | MB03 | Coolant Pressure Imbalance | Diagnostic hypothesis-testing and recovery through action, system evidence and revision | Phase 2C implementation |
-| MB04 | Future | Reserved variation | Config placeholder only |
-| MB05 | Future | Reserved variation | Config placeholder only |
-| MB06 | Future transfer/challenge | Reserved reduced-support challenge | Config placeholder only |
+| MB04 | Competing Signals | Compare retained physical receipts with sampled reports across three signal faults | Phase 3 playable chapter |
+| MB05 | Dual-System Failure | Compare feeder and cooling behavior, revise priorities, and commission linked service | Phase 3 playable chapter |
+| MB06 | Auxiliary Reactor Crisis / Transfer | Critical-load source transfer and continuity | Playable after MB05 |
 
-No Mission 04–06, Control Core, Adaptive Matrix, Diagnostics Lab, Mission Operations module, full Intervention Engine, learner scoring, protected assessment, Android, authentication, cloud saves or academic-outcome analysis is implemented.
+The MB05 operations console opens MB06 after linked service is confirmed. Fresh MB06 commissioning marks Module Bay complete. The MB06 return console goes to MB01 operations, and re-entry rotates the saved MB06 configuration. E scans a focused witness, F uses a fixture, and L changes language.
 
 ## Practical reusable framework
 
-`config/module_bay_program.json` holds the six slots, implementation flags and completion prerequisites. `config/missions/mb01.json`, `mb02.json` and `mb03.json` describe identity/version, localized title/objective/completion keys, scene, dependency graph, available tools, meaningful failure states, valid end states, help policy, tutorial level, scaffolding level and intervention-only use. The dependency graph describes each physical model; mission-specific scripts enforce its actual mechanics. It is not a generic automatic puzzle solver.
+`config/module_bay_program.json` holds the six slots, implementation flags and completion prerequisites. Mission definitions under `config/missions/` describe scene, identity, localization keys, physical dependencies, tools, and completion states. Each mission script enforces its own physical model.
 
 `scripts/program/mission_definition.gd` validates/loads these definitions. `module_bay_mission.gd` is the shared room/session controller: accepted room GLBs and lighting, collision layout, player, physical scanner and AI station, input/localization, HUD, action history, adaptive salience, raw telemetry and machine completion. Mission-specific rules remain in `power_coupling_cascade.gd`, `relay_polarity_failure.gd` and `coolant_pressure_imbalance.gd`. MB03's bounded hydraulic model is `coolant_network.gd`. No mission copies an entire other's controller. The frozen v0.1 implementation remains a read-only foundation.
 
@@ -27,11 +27,19 @@ The shared components retain one player implementation, one scanner, one help-re
 
 Start `Launch_Module_Bay_Program.ps1` (default offline, Turkish; optional `-Locale en`). The project default and program launcher open the live MB01 boot sequence. `Launch_Module_Bay_01.ps1` explicitly opens the original reference scene.
 
-The physical operations console at the left side of the room displays MB01, MB02 and MB03 completion/availability in TR or EN. Completion alone unlocks the next implemented exercise: MB01 -> MB02 -> MB03. After MB01 restoration and the Chief Engineer's closing transmission, the physical console enables MB02 entry. The player can stay in the restored bay. F in completed MB02 accesses MB03. Before MB03 is available, MB02's console returns to MB01; MB03's console also returns to MB01 for replay of the program. Returning starts a fresh physical layout/session and retains completion flags. Help usage, failures, speed and other performance never gate access. No conventional 2D level selector is added.
+Completion alone unlocks the next exercise in the MB01 → MB02 → MB03 → MB04 → MB05 sequence. Physical operations consoles display availability in TR or EN. F enters the next available chapter. MB04 has separate physical consoles for returning to MB03 and entering MB05. MB05 returns to MB04, where the entry console starts the next MB05 configuration.
 
-`scripts/program/module_bay_program.gd` persists a schema version, program ID, completed slot IDs and deterministic configuration cursors to `user://module_bay_program_v01.json`. Existing schema-1 saves remain compatible; missing cursors default to the first variant. Cursors only rotate verified starts and are not a performance measurement. This is prototype local state, not a student/cloud record, learner model or protected progression. A custom `--progress-file=<path>` isolates verification fixtures. The chosen language is retained in memory across mission transitions; MB01 uses the launch locale at boot. L opens the language selector in the corridor or bay.
+`scripts/program/module_bay_program.gd` persists a schema version, program ID, completed slot IDs, locale and deterministic configuration cursors to `user://module_bay_program_v01.json`. Existing schema-1 saves remain compatible. Missing cursors default to the first variant. A custom `--progress-file=<path>` isolates verification fixtures. L opens the language selector, and the selected language carries through mission transitions and is saved locally. An explicit launch locale takes precedence on startup.
 
-Unacknowledged telemetry nodes survive scene changes under the SceneTree root and continue retrying. A completed mission's `mission_completed` event is its evidence boundary; subsequent free room exploration does not append orphaned events to a closing/closed session. Leaving an unfinished mission records `mission_left` before closing that exercise session. Each newly entered mission opens its own identified intervention session. The queue remains in memory only and is lost if the application exits offline. This is not a durable offline-save system.
+Unacknowledged telemetry nodes survive scene changes under the SceneTree root and continue retrying. MB01–MB04 use their existing completion evidence boundary. MB05 records completion immediately and keeps its session open through the return or window-close event. Each newly entered mission opens its own identified intervention session. The queue remains in memory only and is lost if the application exits offline.
+
+## Mission 04 — Competing Signals
+
+MB04 uses the verified three-family signal model. The router sends a physical pulse and the contacts retain a receipt alongside each sampled report. Progression rotates the internal start family through A/B/C. The world provides enough evidence to finish each family, with optional Scanner and evidence-gated AI guidance. A fresh normal-service test brings diagnostic monitoring online and locks the service controls. See [Phase 3 verification](verification/mb04_phase3/VERIFICATION.md) for reproduction and the [Phase 2 evidence matrix](verification/mb04_phase2/VERIFICATION.md) for the relationships each test reveals.
+
+## Mission 05 — Dual-System Failure
+
+The feeder and coolant manifold supply a protected drive. A physical load test exposes the difference between a releasing contact and an outgoing supply failure. The bilingual sector retains each test's route and subsystem witnesses. Use the optional Scanner for precise observations and the diagnostic station for evidence-gated comparisons. A fresh linked-load test confirms coordinated service. Normal repeat entries rotate three internal configurations using the existing schema-1 cursor. See [MB05 production verification](verification/mb05_phase3/VERIFICATION.md).
 
 ## Mission 01 opening experience
 

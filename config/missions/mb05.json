@@ -1,0 +1,18 @@
+{
+  "slot": "MB05",
+  "mission_id": "MODULE_BAY_05_DUAL_SYSTEM_FAILURE",
+  "version": "dual_system_failure_phase3",
+  "text_namespace": "dual_system_failure",
+  "app_version": "research_station_v0_5",
+  "scene": "res://scenes/main/dual_system_failure.tscn",
+  "title_key": "mb05.title",
+  "objective_key": "mb05.objective",
+  "completion_key": "mb05.complete",
+  "dependency_graph": [["FEEDER", "PUMP"], ["PUMP", "RETURN"], ["RETURN", "THERMAL_PERMIT"], ["THERMAL_PERMIT", "PROTECTED_DRIVE"]],
+  "available_tools": ["DIAGNOSTIC_SCANNER", "DIAGNOSTIC_AI"],
+  "failure_states": ["MAIN_CONTACT_RELEASED", "MAIN_OUTGOING_DROPPED", "COOLANT_DIVERTED"],
+  "valid_solution_states": ["LINKED_SERVICE_CONFIRMED"],
+  "tutorial_level": "instrument_only",
+  "scaffolding_level": "minimal",
+  "configuration_order": ["A", "B", "C"]
+}

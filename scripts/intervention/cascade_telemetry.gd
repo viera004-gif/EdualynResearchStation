@@ -29,7 +29,8 @@ func send_request(path: String, payload: Dictionary, kind: String) -> void:
 func detach_for_transition() -> void:
 	context_provider = Callable()
 	detached = true
-	reparent(get_tree().root)
+	if get_parent() != get_tree().root:
+		reparent(get_tree().root)
 func _process(delta: float) -> void:
 	super._process(delta)
 	if detached and session_closed:

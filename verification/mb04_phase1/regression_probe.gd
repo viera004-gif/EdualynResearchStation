@@ -20,7 +20,7 @@ class CoolantRegression extends CoolantProbe:
 		var restored := Program.new()
 		restored.configure()
 		check(restored.completed == ["MB01", "MB02", "MB03"], "schema-1 save reloads all existing completion flags")
-		check(not restored.available("MB04") and not restored.available("MB05"), "MB04 and MB05 remain unavailable")
+		check(restored.available("MB04") and not restored.available("MB05"), "MB03 unlocks MB04 while MB05 stays unavailable")
 		restored.free()
 
 func _initialize() -> void:

@@ -1,0 +1,18 @@
+{
+  "slot": "MB04",
+  "mission_id": "MODULE_BAY_04_COMPETING_SIGNALS",
+  "version": "competing_signals_phase3",
+  "text_namespace": "competing_signals",
+  "app_version": "research_station_v0_4",
+  "scene": "res://scenes/main/competing_signals.tscn",
+  "title_key": "mb04.title",
+  "objective_key": "mb04.objective",
+  "completion_key": "mb04.complete",
+  "dependency_graph": [["SOURCE", "B_IN"], ["B_IN", "B_OUT"], ["B_OUT", "C"], ["RAIL_SOURCE", "RAIL_C"]],
+  "available_tools": ["DIAGNOSTIC_SCANNER", "DIAGNOSTIC_AI"],
+  "failure_states": ["STALE_SAMPLE", "DOWNSTREAM_INTERRUPTION", "CROSS_FEED"],
+  "valid_solution_states": ["NORMAL_SERVICE_CONFIRMED"],
+  "tutorial_level": "instrument_only",
+  "scaffolding_level": "minimal",
+  "configuration_order": ["A", "B", "C"]
+}

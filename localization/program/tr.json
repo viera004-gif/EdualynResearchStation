@@ -7,5 +7,7 @@
   "program.return_mb01": "[F] Görev 01'e dön / Güç Bağlantı Arızası",
   "program.unlock_hint": "Görev 02, Görev 01 tamamlandığında açılır",
   "program.console_three": "MODÜL BÖLMESİ\n01: {m1}\n02: {m2}\n03: {m3}",
-  "program.enter_mb03": "[F] Görev 03'e başla / Soğutma Basınç Dengesizliği"
+  "program.enter_mb03": "[F] Görev 03'e başla / Soğutma Basınç Dengesizliği",
+  "program.enter_mb04": "[F] Sinyal sektörüne gir / Çelişen Sinyaller",
+  "program.console_mb04": "SİNYAL SEKTÖRÜ / 04\n{status}"
 }
