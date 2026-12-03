@@ -1,0 +1,35 @@
+{
+  "program_id": "CONTROL_CORE",
+  "chapter": {
+    "slot": "CC01",
+    "mission_id": "CONTROL_CORE_CC01_DISPATCH_PROTOCOL_SHIFT",
+    "version": "cc01_v0_2",
+    "scene": "res://scenes/control_core/cc01.tscn",
+    "requires": "MB06",
+    "layouts": [
+      "deck_a",
+      "deck_b",
+      "deck_c",
+      "deck_d"
+    ]
+  },
+  "reserved": [
+    "CC03",
+    "CC04",
+    "CC05",
+    "CC06"
+  ],
+  "receiver_reassignment": {
+    "slot": "CC02",
+    "mission_id": "CONTROL_CORE_CC02_RECEIVER_REASSIGNMENT",
+    "version": "cc02_v0_2",
+    "scene": "res://scenes/control_core/cc02.tscn",
+    "requires": "CC01",
+    "layouts": [
+      "relay_a",
+      "relay_b",
+      "relay_c",
+      "relay_d"
+    ]
+  }
+}

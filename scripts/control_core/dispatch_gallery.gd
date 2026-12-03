@@ -14,7 +14,7 @@ class Fixture extends Area3D:
 	var caption: String
 
 	func prompt() -> String:
-		return caption
+		return floor_scene.words(caption)
 
 	func interact(_player: Node) -> void:
 		floor_scene.operate(identity)
@@ -42,12 +42,16 @@ var handover_cue: AudioStreamPlayer3D
 var prompt_label: Label
 var completion: Label
 var retained_offset := 0
+var displayed_history: Dictionary = {}
 var trace_path := ""
 
-func _ready() -> void:
+func _select_layout() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--cc01-layout=") and Dispatch.LAYOUTS.has(arg.get_slice("=", 1)):
 			layout = arg.get_slice("=", 1)
+
+func _ready() -> void:
+	_select_layout()
 	model = Dispatch.new(layout, Crypto.new().generate_random_bytes(12).hex_encode())
 	if "--cc01-record-trace" in OS.get_cmdline_user_args():
 		var folder := "res://.cache/cc01_phase1"
@@ -66,7 +70,7 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	var target = player.target()
-	var caption := "Click to look" if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED else ""
+	var caption := words("Click to look") if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED else ""
 	if caption.is_empty() and target != null:
 		caption = "F  " + target.prompt()
 	if prompt_label.text != caption:
@@ -83,12 +87,10 @@ func operate(id: String) -> void:
 			if model.receipts.size() > 1:
 				retained_offset = retained_offset % (model.receipts.size() - 1) + 1
 				_show_receipts()
-				var receipt := _history_receipt()
-				model.record("receipt_inspected", {"attempt_id": receipt.attempt_id, "receipt_revision": receipt.revision})
+				_inspect_receipt(_history_receipt())
 		"latest_receipt":
 			if not model.receipts.is_empty():
-				var receipt: Dictionary = model.receipts.back()
-				model.record("receipt_inspected", {"attempt_id": receipt.attempt_id, "receipt_revision": receipt.revision})
+				_inspect_receipt(model.receipts.back())
 		_:
 			var evidence := model.state()
 			var displayed: String = authority_label.text if id == "authority" else carrier_tag.text if id == "carrier" else plates[id.trim_prefix("receiver_")].text
@@ -106,67 +108,72 @@ func _dispatch() -> void:
 	var receiver := Vector3(x, STAGING.y, -3.29)
 	var turnout := Vector3(x, STAGING.y, -2.08)
 	var outer := signf(x) * 2.69
-	result_label.text = "IN TRANSIT"
+	caption(result_label, "IN TRANSIT")
 	route_lights[lane].material_override = palette.transit
 	await _move([JUNCTION, turnout, receiver], [.32, .48, .36])
 	var receipt := model.arrive()
 	retained_offset = 0
 	_show_receipts()
 	if receipt.outcome == "returned":
-		result_label.text = "RETURNING TO STAGING"
+		_present_refusal(receipt)
 		route_lights[lane].material_override = palette.returning
 		await get_tree().create_timer(.42).timeout
 		await _move([Vector3(outer, STAGING.y, -3.29), Vector3(outer, STAGING.y, STAGING.z), STAGING],
 			[.34, .82, .46])
 		model.finish_return()
-		result_label.text = "READY FOR RETRY"
+		caption(result_label, "READY FOR RETRY")
 	else:
-		result_label.text = "%s RECEIVED %s" % [lane.to_upper(), frozen.carrier.id]
+		caption(result_label, "%s RECEIVED %s", [lane, frozen.carrier.id])
 		route_lights[lane].material_override = palette.online
 		carrier.hide()
 		if model.phase == "handover":
 			await _handover()
 	_present_carrier()
 
+func _present_refusal(_receipt: Dictionary) -> void:
+	caption(result_label, "RETURNING TO STAGING")
+
 func _handover() -> void:
-	result_label.text = "RELEASE HELD"
-	authority_label.text = "HANDOVER  /  ORIGIN → SERVICE CLASS"
+	for slot in queue_slots:
+		slot.hide()
+	caption(result_label, "RELEASE HELD")
+	caption(authority_label, "HANDOVER  /  ORIGIN → SERVICE CLASS")
 	model.record("cue_presented", {"cue_id": "handover_notice", "release_held": true})
-	handover_cue.play()
-	model.record("cue_presented", {"cue_id": "handover_chime"})
 	var sweep := create_tween()
 	sweep.tween_property(vane, "rotation:z", -.55, .76)
 	await sweep.finished
 	model.handover()
 	_present_authority()
 	_show_receipts()
-	result_label.text = "HANDOVER COMPLETE"
+	handover_cue.play()
+	model.record("cue_presented", {"cue_id": "handover_chime"})
+	caption(result_label, "HANDOVER COMPLETE")
 
 func _present_authority() -> void:
-	authority_label.text = "AUTHORITY  /  " + NAMES[model.authority].to_upper()
+	caption(authority_label, "AUTHORITY  /  %s", [model.authority + "_banner"])
 	for lane in LANES:
 		var condition: String = Dispatch.MAPPINGS[model.authority][lane]
-		plates[lane].text = "%s  /  ONLINE\n%s: %s" % [lane.to_upper(), NAMES[model.authority], NAMES[condition]]
+		caption(plates[lane], "%s  /  ONLINE\n%s: %s", ["receiver_" + lane, model.authority, condition])
 		model.record("cue_presented", {"cue_id": "receiver_" + lane, "authority": model.authority,
 			"condition": condition, "receiver_online": true})
 	model.record("cue_presented", {"cue_id": "authority", "authority": model.authority, "vane_angle": vane.rotation.z})
 
 func _present_carrier() -> void:
 	var state := model.state()
-	queue_label.text = "MANIFEST %d  /  %d REMAINING" % [state.manifest, state.remaining]
+	caption(queue_label, "MANIFEST %d  /  %d REMAINING", [state.manifest, state.remaining])
 	for i in range(queue_slots.size()):
 		queue_slots[i].visible = i < state.remaining
 	carrier.visible = not state.carrier.is_empty()
 	fixtures.carrier.collision_layer = 2 if carrier.visible else 0
 	if state.completed:
-		completion.text = "HANDOVER BACKLOG CLEARED  ·  BOTH RECEIVERS IN SERVICE"
+		caption(completion, "HANDOVER BACKLOG CLEARED  ·  BOTH RECEIVERS IN SERVICE")
 		_flush_trace()
 		return
 	var item: Dictionary = state.carrier
 	if item.is_empty():
 		return
 	carrier.position = STAGING
-	carrier_tag.text = "%s\n%s\n%s" % [item.id, NAMES[item.origin].to_upper(), NAMES[item.service_class].to_upper()]
+	caption(carrier_tag, "%s\n%s\n%s", [item.id, item.origin + "_tag", item.service_class + "_tag"])
 	origin_stamp.rotation.z = .0 if item.origin == "north" else PI / 4
 	service_stamp.scale.y = .55 if item.service_class == "distribution" else 1.3
 	model.record("carrier_presented", {"carrier": item, "authority": state.authority,
@@ -174,17 +181,20 @@ func _present_carrier() -> void:
 	model.record("cue_presented", {"cue_id": "carrier", "carrier": item,
 		"origin_stamp": item.origin, "class_stamp": item.service_class})
 
+func _inspect_receipt(receipt: Dictionary) -> void:
+	model.record("receipt_inspected", {"attempt_id": receipt.attempt_id, "receipt_revision": receipt.revision})
+
 func _history_receipt() -> Dictionary:
 	return model.receipts[model.receipts.size() - 1 - retained_offset]
 
 func _show_receipts() -> void:
 	var latest: Dictionary = model.receipts.back()
-	receipt_panels.current.text = _receipt_text("LATEST ATTEMPT", latest)
+	_receipt_text(receipt_panels.current, "LATEST ATTEMPT", latest)
 	var history := {}
 	if retained_offset > 0:
 		history = _history_receipt()
 	else:
-		var tags := model.carrier()
+		var tags: Dictionary = latest.carrier if latest.revision == model.revision else model.carrier()
 		for i in range(model.receipts.size() - 1, -1, -1):
 			var earlier: Dictionary = model.receipts[i]
 			if earlier.revision >= model.revision:
@@ -195,18 +205,30 @@ func _show_receipts() -> void:
 				and earlier.carrier.service_class == tags.get("service_class")):
 				history = earlier
 				break
+	displayed_history = history
 	if history.is_empty():
-		receipt_panels.history.text = "RETAINED RECORD\nAwaiting earlier attempts" if model.receipts.size() < 2 else "RETAINED RECORD\nF to browse attempts"
+		caption(receipt_panels.history, "RETAINED RECORD\nAwaiting earlier attempts" if model.receipts.size() < 2 else "RETAINED RECORD\nF to browse attempts")
 	else:
-		receipt_panels.history.text = _receipt_text("RETAINED RECORD", history)
+		_receipt_text(receipt_panels.history, "RETAINED RECORD", history)
 	model.record("cue_presented", {"cue_id": "receipts", "latest_attempt_id": latest.attempt_id,
 		"retained_attempt_id": history.get("attempt_id", "")})
 
-func _receipt_text(title: String, text_receipt: Dictionary) -> String:
-	return "%s  ·  %s\n%s  /  %s  /  REV %d\nAuthority: %s\nChecked %s: %s\nReceiver accepts %s" % [
-		title, text_receipt.carrier.id, text_receipt.lane.to_upper(), text_receipt.outcome.to_upper(),
-		text_receipt.revision, NAMES[text_receipt.authority], NAMES[text_receipt.evaluated_attribute],
-		NAMES[text_receipt.evaluated_value], NAMES[text_receipt.receiver_condition]]
+func _receipt_text(panel: Label3D, title: String, receipt: Dictionary) -> void:
+	caption(panel, "%s  ·  %s\n%s  /  %s  /  REV %d\nAuthority: %s\nChecked %s: %s\nReceiver accepts %s", [
+		title, receipt.carrier.id, receipt.lane, receipt.outcome, receipt.revision, receipt.authority,
+		receipt.evaluated_attribute, receipt.evaluated_value, receipt.receiver_condition])
+
+func words(key: String) -> String:
+	if key.ends_with("_banner") or key.ends_with("_tag"):
+		return words(key.rsplit("_", true, 1)[0]).to_upper()
+	return NAMES.get(key, {"receiver_left": "LEFT", "receiver_right": "RIGHT",
+		"left": "LEFT", "right": "RIGHT", "accepted": "ACCEPTED", "returned": "RETURNED"}.get(key, key))
+
+func caption(label: Node, key: String, values: Array = []) -> void:
+	label.set_meta("caption_key", key)
+	label.set_meta("caption_values", values)
+	label.text = words(key) if values.is_empty() else words(key) % values.map(
+		func(value): return words(value) if value is String else value)
 
 func _move(points: Array, durations: Array) -> void:
 	var motion := create_tween()
@@ -323,7 +345,7 @@ func _fixture(id: String, caption: String, at: Vector3, size: Vector3) -> void:
 
 func _label(value: String, at: Vector3, pixel: float, parent: Node3D = self) -> Label3D:
 	var label := Label3D.new()
-	label.text = value
+	caption(label, value)
 	label.position = at
 	label.font_size = 32
 	label.pixel_size = pixel
@@ -381,7 +403,7 @@ func _build_hud() -> void:
 			1: prompt_label = label
 			2:
 				completion = label
-				completion.text = "CLEAR THE HANDOVER BACKLOG  ·  RESTORE BOTH RECEIVERS"
+				caption(completion, "CLEAR THE HANDOVER BACKLOG  ·  RESTORE BOTH RECEIVERS")
 
 func _build_audio() -> void:
 	handover_cue = AudioStreamPlayer3D.new()

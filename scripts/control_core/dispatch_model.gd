@@ -1,5 +1,7 @@
 ﻿extends RefCounted
 ## Dispatch rules and event order are independent of rendering and elapsed time.
+signal raw_event(entry: Dictionary)
+
 const ATTRIBUTES := {
 	"ND": ["north", "distribution"], "NM": ["north", "monitoring"],
 	"SD": ["south", "distribution"], "SM": ["south", "monitoring"]
@@ -127,3 +129,4 @@ func handover() -> void:
 func record(kind: String, data: Dictionary) -> void:
 	events.append({"event_index": events.size(), "event_type": kind, "run_id": run_id,
 		"layout_id": layout_id, "policy_revision": revision, "data": data.duplicate(true)})
+	raw_event.emit(events.back())

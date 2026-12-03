@@ -87,6 +87,8 @@ func _forward(entry: Dictionary) -> void:
 		"run_id": entry.run_id, "control_revision": entry.revision}))
 
 func _ui(value: String) -> String:
+	if value.begins_with("cc01."):
+		return localization.text(value)
 	return localization.text("mb06.world." + value) if not value.is_empty() else ""
 
 func _locale_changed(code: String) -> void:
@@ -160,12 +162,30 @@ func _build_chapter() -> void:
 	localization.bind_label(return_label, "mb06.ops.complete" if program.module_bay_completed() else "mb06.ops.return")
 	labels.return_console = return_label
 	_fixture("return_ops", "RETURN TO OPERATIONS", Vector3(3.30, 1.13, 2.49), Vector3(1.34, .48, .18))
+	var gate := _label("", Vector3(0, 1.45, 4.30), .0035)
+	gate.rotation.y = PI
+	_fixture("control_core", "", Vector3(0, 1.45, 4.24), Vector3(2.3, .65, .18))
+	var refresh_gate := func():
+		var key := "cc01.entry_locked"
+		if program.control_core_available():
+			key = "cc01.replay" if program.control_core_completed else "cc01.entry"
+		localization.bind_label(gate, key)
+		for fixture in get_children():
+			if fixture is Fixture and fixture.id == "control_core":
+				fixture.caption = key
+	refresh_gate.call()
+	program.progression_changed.connect(refresh_gate)
 	station_tone = AudioStreamPlayer.new()
 	station_tone.stream = sounds.confirmed
 	add_child(station_tone)
 
 func operate(id: String) -> void:
 	if leaving:
+		return
+	if id == "control_core":
+		if not running and not startup_active and program.control_core_available():
+			leaving = true
+			program.enter_control_core(self)
 		return
 	if id == "return_ops":
 		if not running and not startup_active:

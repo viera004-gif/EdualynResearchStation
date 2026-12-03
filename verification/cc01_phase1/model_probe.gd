@@ -40,7 +40,7 @@ func run() -> void:
 	program.catalog = JSON.parse_string(FileAccess.get_file_as_string("res://config/module_bay_program.json"))
 	program.completed.assign(["MB01", "MB02", "MB03", "MB04", "MB05", "MB06"])
 	check(program.module_bay_completed() and not program.available("CC01") and program.entry("CC01").is_empty(),
-		"completed Module Bay has no Control Core entry")
+		"Control Core stays outside the Module Bay catalog")
 	program.free()
 	check_repeat_and_snapshot()
 	quit(1 if failures else 0)
